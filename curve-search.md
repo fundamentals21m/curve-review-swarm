@@ -61,6 +61,11 @@ The same measures for the curves most often proposed alongside or instead of sec
   - *n* is a proven prime, a full point count confirms it, and *n* < *p*, so the spare top bit is available.
   - Its twist has small factors up to a 44-bit prime, plus a 406-bit cofactor not yet factored. Its twist rho is open until that cofactor is factored.
   - Adding satp521d1's prime-twist condition is what moves the smallest *b* from 2104 to 167884.
+- **Waystone chooses P-521 itself.** The current Waystone drafts (BitcoinWaystone/bips, 1 Jan 2027) add Schnorr signatures over standard secp521r1, not a new curve.
+  - The secp521r1 BIP calls it "the largest standardized elliptic curve of prime order". It relies on the recently revealed origin of P-521's seed for confidence in *b*, and notes that how the base point was chosen is still unknown.
+  - Its target security level stays at 128 bits, with rho about 2^260 as a margin against better attacks.
+  - A 66-byte public key is a header byte followed by 65 bytes of *x*. The header holds the point type, the parity of *y* and the top bit of *x*. A signature is 131 bytes. Both follow BIP-340 but are not x-only.
+  - A Delving thread proposes [satp521d1 as a replacement for P-521](https://delvingbitcoin.org/t/satp521d1-a-transparently-generated-replacement-for-p-521-in-hashstone-and-waystone/3997) in Waystone and Hashstone. The Waystone drafts still use P-521.
 - **Twist rho** matters most for x-only ladders and for code that does not check that a received point is on the curve.
 
 ## Why GLV matters
@@ -292,6 +297,34 @@ The cofactor can never be 1, so **3 × prime is the minimum**. Checking it costs
 - **Only one of six twists is covered.** The rule covers the **quadratic** twist, the one an *x*-only or unchecked decoder lands on. The other four sextic twists still have small factors (attacks using their known small factors cost 2^152 to 2^247), so full point validation stays mandatory.
 - **For *j* = 1728 the unavoidable factor is 2, not 3.** (0, 0) has order 2 on both the curve and its twist. That is why secp256j's twist is 2 · 5 · prime; the best possible would be 2 · prime.
 
+## Lucas–Lehmer: how rigorous is it?
+
+P-521's prime 2^521 − 1 is a Mersenne number, so the Lucas–Lehmer (LL) test can prove it prime. For an odd prime *p*, *M*_*p* = 2^*p* − 1 is prime exactly when *s*_(*p*−2) ≡ 0 (mod *M*_*p*), where *s*₀ = 4 and *s*_(*k*+1) = *s*_*k*² − 2. On a laptop, the test proves 2^521 − 1 prime in about a millisecond. That is the same number the SWAC computer proved prime on 30 January 1952: the first Mersenne prime found by a computer running LL.
+
+**As mathematics, it is complete:**
+
+- **If *s*_(*p*−2) ≡ 0, *M*_*p* is prime.** Write *s*_*k* in terms of ω = 2 + √3. Modulo any prime factor *q* of *M*_*p*, ω then has order 2^*p*. The group it lives in has fewer than *q*² elements, so *q* > √*M*_*p* for every prime factor, which forces *M*_*p* to be prime.
+- **If *M*_*p* is prime, *s*_(*p*−2) ≡ 0.** This direction needs 3 to be a non-square mod *M*_*p*. That holds because *M*_*p* ≡ 7 (mod 12) for every odd *p*, the same congruence as in the section on *p* ≡ 7 (mod 12) above.
+- **No assumption, no randomness.** The answer is exactly zero or not. It does not depend on an unproven hypothesis, and it is never "probably prime".
+- **Cheap.** It takes *p* − 2 squarings, and reducing modulo 2^*p* − 1 is a shift and an add.
+
+**As a procedure, it is weaker:**
+
+- **Mersenne numbers only.** It proves nothing about the other primes here: the group orders *n*, the twist primes, or primes such as 2^512 − 6429. Those need general methods such as ECPP or APR-CL. The bk-curves BIP ships ECPP certificates for its primes.
+- **No certificate to check.** The output is one final residue. ECPP and Pratt certificates can be checked much faster than they were found. An LL result can only be checked by repeating every squaring. "Proven prime" means "proven, if every one of the *p* − 2 squarings was computed correctly".
+- **Weak error detection.** Record-size runs use floating-point FFT multiplication, so rounding and hardware faults are real risks. One error ruins everything after it, and the final residue does not show it.
+  - Prime95 checks the rounding error as it goes. Every 12 hours it also runs a Jacobi-symbol check that catches an error only half the time.
+  - In GIMPS's double-check history, about 1.5% of LL runs with no reported errors still came out wrong.
+  - So the real safeguard was a second, independent LL run on different hardware, started from a shifted value so the two runs cannot fail the same way.
+  - Robert Gerbicz's running error check works for the Fermat probable-prime (PRP) test, but not for LL's square-and-subtract-2 step.
+- **GIMPS changed approach.**
+  - **2018:** it switched first-time tests to PRP with the Gerbicz check.
+  - **2020:** it added a proof file, based on Pietrzak's proof of exponentiation, which lets a server check the work at a fraction of the original cost.
+  - **The catch:** that only establishes "probable prime", so LL is still run to confirm a probable prime. It also guards only against honest errors: Hoffmann, Hubáček, Kamath and Pietrzak (2023) show that a dishonest participant can defeat the proof in some settings.
+- **Easy to misuse.** A wrong seed gives wrong answers without warning. *p* must be an odd prime: a composite *p* makes *M*_*p* composite no matter what the test says, and *p* = 2 (*M*₂ = 3) is a special case.
+
+**For this page:** none of these weaknesses matters for 2^521 − 1. The run takes a millisecond, and anyone can repeat it in a few lines of code. For record-size Mersenne numbers, rigor comes from repeating the run on independent hardware and software, together with checkable tests. The other primes on this page were proven with FLINT (see Method).
+
 ## Conventions and corrections
 
 - **Rho** is √(π*n* / (2·|Aut|)): |Aut| = 6 for *j* = 0, 4 for *j* = 1728, 2 otherwise. On GLS curves, ψ's order-4 action counts the same way.
@@ -312,6 +345,7 @@ The cofactor can never be 1, so **3 × prime is the minimum**. Checking it costs
   - its twist rho needs the 406-bit twist cofactor factored;
   - its exact embedding degree needs a 463-bit cofactor of *n* − 1 factored;
   - |*D*| is a lower bound, not an exact value.
+- **Whether rho is still the right measure:** every rho figure here assumes only generic attacks, costing about √*n*. Waystone's 30 Dec update says it now "seems plausible" that subexponential ECDLP algorithms exist, though known algorithms do not beat secp256k1's 128-bit level. That is the authors' assessment, not an established result. If it holds, security would depend on how an attack's cost grows with curve size, not on √*n*.
 - **Not measured:**
   - speed, for every curve built here;
   - Weil descent, for the GLS curves.
@@ -335,6 +369,10 @@ The cofactor can never be 1, so **3 × prime is the minimum**. Checking it costs
 - Costello, Longa, "FourQ: four-dimensional decompositions on a Q-curve over the Mersenne prime" (2015)
 - Aranha, Barreto, Pereira, Ricardini, "A note on high-security general-purpose elliptic curves" (E-521)
 - [libsatp521d1](https://github.com/epochbtc/libsatp521d1), epochbtc (research code, not audited), `doc/satp521d1.md` @4824ad6
+- Lehmer, [note on the 1952 SWAC Mersenne results](https://t5k.org/mersenne/literature/lehmer2.html) · Robinson, [Mersenne and Fermat numbers](https://t5k.org/mersenne/literature/robinson.html)
+- [GIMPS glossary](https://mersenne.org/various/glossary.php) (PRP proofs, LL double-checks) · [GIMPS: the math](https://www.mersenne.org/various/math.php) (LL error checks, error rates) · Wikipedia, [Great Internet Mersenne Prime Search](https://en.wikipedia.org/wiki/Great_Internet_Mersenne_Prime_Search) (Prime95's Jacobi check; the 2018 switch to PRP)
+- Hoffmann, Hubáček, Kamath, Pietrzak, [Certifying giant nonprimes](https://research-explorer.ista.ac.at/record/13143) (2023; IACR ePrint 2023/238)
+- Waystone BIP drafts: [Waystone](https://github.com/BitcoinWaystone/bips/pull/2) · [Wayscript](https://github.com/BitcoinWaystone/bips/pull/1) · [Schnorr signatures for secp521r1](https://github.com/BitcoinWaystone/bips/pull/3) (BitcoinWaystone/bips, open pull requests as of 1 Jan 2027) · [Waystone Updates](https://delvingbitcoin.org/t/waystone-updates/4108) (Delving, 30 Dec 2026)
 - Tools: [PARI/GP](https://pari.math.u-bordeaux.fr/) · [FLINT](https://flintlib.org/)
 
 ## Parameters
